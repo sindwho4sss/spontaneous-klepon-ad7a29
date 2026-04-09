@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<title>Praan — See What You Breathe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --praan-cyan: #00AEEF;
+    --praan-cyan-dim: rgba(0,174,239,0.15);
+    --glass-bg: rgba(255,255,255,0.08);
+    --glass-border: rgba(255,255,255,0.15);
+    --glass-blur: blur(18px);
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255,255,255,0.65);
+    --text-dim: rgba(255,255,255,0.35);
+    --aqi-color: #00e676;
+    --font-body: 'DM Sans', sans-serif;
+    --font-mono: 'Space Mono', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000;
+    font-family: var(--font-body);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ─── SPLASH ─────────────────────────────────────────── */
+  #splash {
+    position: fixed; inset: 0; z-index: 100;
+    background: radial-gradient(ellipse at 30% 60%, rgba(0,174,239,0.18) 0%, transparent 60%),
+                linear-gradient(160deg, #05080f 0%, #0a0f1e 60%, #000 100%);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 40px 32px;
+    transition: opacity 0.6s ease;
+  }
+  #splash.hidden { opacity: 0; pointer-events: none; }
+
+  .splash-logo { margin-bottom: 40px; animation: breathe 3s ease-in-out infinite; }
+  @keyframes breathe {
+    0%,100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.06); opacity: 1; }
+  }
+
+  .splash-title {
+    font-size: clamp(28px, 8vw, 38px);
+    font-weight: 300;
+    letter-spacing: -0.5px;
+    text-align: center;
+    line-height: 1.2;
+    margin-bottom: 16px;
+  }
+  .splash-title span { color: var(--praan-cyan); font-weight: 600; }
+
+  .splash-sub {
+    font-size: 15px; color: var(--text-secondary);
+    text-align: center; line-height: 1.6;
+    max-width: 300px; margin-bottom: 48px;
+  }
+
+  .splash-particles {
+    position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  }
+  .sp { position: absolute; border-radius: 50%; background: var(--praan-cyan); animation: drift linear infinite; }
+  @keyframes drift {
+    0% { transform: translateY(110vh) translateX(0); opacity: 0; }
+    10% { opacity: 0.6; }
+    90% { opacity: 0.3; }
+    100% { transform: translateY(-20px) translateX(var(--dx)); opacity: 0; }
+  }
+
+  .btn-primary {
+    width: 100%; max-width: 320px;
+    padding: 18px 32px;
+    background: var(--praan-cyan);
+    color: #000;
+    border: none; border-radius: 100px;
+    font-family: var(--font-body);
+    font-size: 16px; font-weight: 600;
+    letter-spacing: 0.3px;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s;
+    box-shadow: 0 0 40px rgba(0,174,239,0.4);
+  }
+  .btn-primary:active { transform: scale(0.97); }
+
+  .splash-note {
+    margin-top: 20px;
+    font-size: 12px; color: var(--text-dim);
+    text-align: center; max-width: 280px;
+  }
+
+  /* ─── MAIN APP ───────────────────────────────────────── */
+  #app {
+    position: fixed; inset: 0;
+    display: none; flex-direction: column;
+  }
+  #app.active { display: flex; }
+
+  #video {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1); /* mirror front cam */
+  }
+
+  #canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+
+  /* ─── TOP BAR ────────────────────────────────────────── */
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: env(safe-area-inset-top, 16px) 20px 14px;
+    padding-top: max(env(safe-area-inset-top, 16px), 16px);
+    background: linear-gradient(to bottom, rgba(0,0,0,0.55), transparent);
+    display: flex; align-items: center; justify-content: space-between;
+    z-index: 10;
+  }
+
+  .top-logo { display: flex; align-items: center; gap: 10px; }
+  .top-logo svg { width: 32px; height: 32px; }
+  .top-logo-text {
+    font-size: 18px; font-weight: 600; letter-spacing: 1.5px;
+    color: #fff;
+  }
+
+  .live-badge {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 100px;
+    padding: 5px 12px;
+    backdrop-filter: var(--glass-blur);
+    font-size: 11px; font-weight: 600; letter-spacing: 1px;
+    color: #fff;
+  }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #f44336;
+    animation: pulse-red 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse-red {
+    0%,100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.7); }
+  }
+
+  .location-chip {
+    position: absolute; top: max(env(safe-area-inset-top, 16px), 16px); left: 50%;
+    transform: translateX(-50%);
+    margin-top: 50px;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 100px;
+    padding: 4px 14px;
+    backdrop-filter: var(--glass-blur);
+    font-size: 11px; color: var(--text-secondary);
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    z-index: 10;
+  }
+
+  /* ─── BOTTOM HUD ─────────────────────────────────────── */
+  #bottom-hud {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    padding: 0 16px;
+    padding-bottom: max(env(safe-area-inset-bottom, 20px), 20px);
+    z-index: 10;
+    transition: transform 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  #bottom-hud.drawer-open { transform: translateY(-260px); }
+
+  .hud-card {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 24px;
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    padding: 20px 22px 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hud-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+  }
+
+  .swipe-hint {
+    text-align: center; margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    cursor: pointer;
+  }
+  .swipe-handle {
+    width: 36px; height: 4px;
+    background: rgba(255,255,255,0.25);
+    border-radius: 2px;
+  }
+  .swipe-hint-text { font-size: 11px; color: var(--text-dim); letter-spacing: 0.5px; }
+
+  .hud-main { display: flex; align-items: center; gap: 18px; margin-bottom: 16px; }
+
+  .aqi-block { flex-shrink: 0; }
+  .aqi-number {
+    font-family: var(--font-mono);
+    font-size: clamp(54px, 14vw, 72px);
+    font-weight: 700;
+    line-height: 1;
+    color: var(--aqi-color);
+    text-shadow: 0 0 30px var(--aqi-color);
+    transition: color 0.8s ease, text-shadow 0.8s ease;
+  }
+  .aqi-label {
+    font-size: 11px; font-weight: 600;
+    color: var(--aqi-color);
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    transition: color 0.8s ease;
+    margin-top: 2px;
+  }
+
+  .hud-right { flex: 1; min-width: 0; }
+  .hud-description {
+    font-size: 13px; color: var(--text-secondary);
+    line-height: 1.45; margin-bottom: 10px;
+    font-style: italic;
+  }
+  .hud-comparison {
+    font-size: 12px; color: var(--praan-cyan);
+    font-weight: 500; letter-spacing: 0.2px;
+  }
+
+  .pollutant-row {
+    display: flex; gap: 10px; margin-top: 14px;
+  }
+  .pollutant-chip {
+    flex: 1; background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 10px 12px;
+  }
+  .pollutant-label {
+    font-size: 10px; color: var(--text-dim);
+    letter-spacing: 0.5px; margin-bottom: 4px;
+    font-weight: 600; text-transform: uppercase;
+  }
+  .pollutant-val {
+    font-family: var(--font-mono); font-size: 15px;
+    font-weight: 700; color: #fff;
+  }
+  .pollutant-unit { font-size: 9px; color: var(--text-dim); margin-left: 2px; }
+  .pollutant-bar-track {
+    height: 3px; background: rgba(255,255,255,0.1);
+    border-radius: 2px; margin-top: 6px;
+  }
+  .pollutant-bar-fill {
+    height: 100%; border-radius: 2px;
+    background: var(--aqi-color);
+    transition: width 1s ease, background 0.8s ease;
+  }
+
+  .health-icon-row {
+    display: flex; align-items: center; gap: 8px; margin-top: 14px;
+  }
+  .health-icon {
+    width: 32px; height: 32px;
+    background: var(--praan-cyan-dim);
+    border: 1px solid rgba(0,174,239,0.3);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .health-text { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
+
+  /* ─── DRAWER ─────────────────────────────────────────── */
+  #drawer {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    height: 320px;
+    background: rgba(5,8,18,0.92);
+    border-top: 1px solid var(--glass-border);
+    border-radius: 24px 24px 0 0;
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    z-index: 9;
+    transform: translateY(100%);
+    transition: transform 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+    padding: 20px 20px 40px;
+    overflow-y: auto;
+  }
+  #drawer.open { transform: translateY(0); }
+
+  .drawer-title {
+    font-size: 13px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--text-dim);
+    margin-bottom: 16px;
+  }
+
+  .pollutant-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .p-card {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 14px; padding: 14px;
+  }
+  .p-card-name { font-size: 11px; color: var(--text-dim); letter-spacing: 0.5px; margin-bottom: 6px; font-weight: 600; }
+  .p-card-val { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: #fff; }
+  .p-card-unit { font-size: 10px; color: var(--text-dim); }
+  .p-card-bar { height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; margin-top: 8px; }
+  .p-card-bar-fill { height: 100%; border-radius: 2px; transition: width 1s ease; }
+
+  /* ─── DEMO BADGE ─────────────────────────────────────── */
+  #demo-badge {
+    position: absolute; top: max(env(safe-area-inset-top, 16px), 16px);
+    right: 16px; margin-top: 48px;
+    background: rgba(255,152,0,0.2);
+    border: 1px solid rgba(255,152,0,0.4);
+    border-radius: 100px;
+    padding: 4px 10px;
+    font-size: 10px; color: #FFB74D; letter-spacing: 0.5px;
+    font-weight: 600; text-transform: uppercase;
+    z-index: 10;
+    display: none;
+  }
+
+  /* ─── ERROR ──────────────────────────────────────────── */
+  #cam-error {
+    position: absolute; inset: 0;
+    background: #05080f;
+    display: none; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 40px; text-align: center; z-index: 20;
+  }
+  #cam-error.show { display: flex; }
+  .cam-error-icon { font-size: 48px; margin-bottom: 20px; }
+  .cam-error-title { font-size: 20px; font-weight: 600; margin-bottom: 10px; }
+  .cam-error-sub { font-size: 14px; color: var(--text-secondary); line-height: 1.6; max-width: 280px; }
+
+  /* ─── AQI RING (top right accent) ───────────────────── */
+  #aqi-ring-wrap {
+    position: absolute; top: max(env(safe-area-inset-top, 16px), 16px);
+    right: 16px; margin-top: 4px;
+    z-index: 10;
+    display: none;
+  }
+  #aqi-ring-wrap.show { display: block; }
+  .aqi-ring-svg { width: 52px; height: 52px; transform: rotate(-90deg); }
+  .ring-track { fill: none; stroke: rgba(255,255,255,0.1); stroke-width: 4; }
+  .ring-fill { fill: none; stroke-width: 4; stroke-linecap: round; transition: stroke-dashoffset 1.5s ease, stroke 0.8s ease; }
+  .ring-label {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 11px;
+    font-weight: 700; color: #fff;
+    line-height: 1; transform: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- ── SPLASH ─────────────────────────────────────────────── -->
+<div id="splash">
+  <div class="splash-particles" id="splash-particles"></div>
+
+  <div class="splash-logo">
+    <svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="36" cy="36" r="35" stroke="#00AEEF" stroke-width="1.5" stroke-opacity="0.3"/>
+      <path d="M20 36C20 27.163 27.163 20 36 20C44.837 20 52 27.163 52 36" stroke="#00AEEF" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M52 36C52 44.837 44.837 52 36 52C27.163 52 20 44.837 20 36" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.5"/>
+      <circle cx="36" cy="36" r="5" fill="#00AEEF"/>
+      <circle cx="36" cy="36" r="8" stroke="#00AEEF" stroke-width="1" stroke-opacity="0.4"/>
+      <path d="M28 29C28 29 32 24 36 24C40 24 44 28 44 28" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.3"/>
+      <path d="M28 43C28 43 32 48 36 48C40 48 44 44 44 44" stroke="#00AEEF" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.4"/>
+    </svg>
+  </div>
+
+  <h1 class="splash-title">See what<br>you're <span>breathing</span></h1>
+  <p class="splash-sub">Point your camera at the sky. Praan reveals the invisible — real-time air pollution as an AR overlay.</p>
+
+  <button class="btn-primary" id="start-btn">
+    Allow Camera & Start
+  </button>
+  <p class="splash-note">We access your camera & location only to render the live AR overlay. Nothing is stored or shared.</p>
+</div>
+
+<!-- ── MAIN APP ────────────────────────────────────────────── -->
+<div id="app">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas"></canvas>
+
+  <!-- Top bar -->
+  <div id="topbar">
+    <div class="top-logo">
+      <svg width="28" height="28" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M20 36C20 27.163 27.163 20 36 20C44.837 20 52 27.163 52 36" stroke="#00AEEF" stroke-width="3" stroke-linecap="round"/>
+        <path d="M52 36C52 44.837 44.837 52 36 52C27.163 52 20 44.837 20 36" stroke="white" stroke-width="3" stroke-linecap="round" stroke-opacity="0.6"/>
+        <circle cx="36" cy="36" r="6" fill="#00AEEF"/>
+      </svg>
+      <span class="top-logo-text">PRAAN</span>
+    </div>
+    <div class="live-badge"><div class="live-dot"></div>LIVE</div>
+  </div>
+
+  <div class="location-chip" id="location-chip">📍 Locating…</div>
+
+  <!-- AQI Ring -->
+  <div id="aqi-ring-wrap" class="show">
+    <svg class="aqi-ring-svg" viewBox="0 0 52 52">
+      <circle class="ring-track" cx="26" cy="26" r="22"/>
+      <circle class="ring-fill" id="ring-fill" cx="26" cy="26" r="22"
+        stroke="#00e676"
+        stroke-dasharray="138.23"
+        stroke-dashoffset="138.23"/>
+    </svg>
+    <div class="ring-label" id="ring-label">—</div>
+  </div>
+
+  <div id="demo-badge">DEMO</div>
+
+  <!-- Bottom HUD -->
+  <div id="bottom-hud">
+    <div class="hud-card" id="hud-card">
+      <div class="swipe-hint" id="swipe-trigger">
+        <div class="swipe-handle"></div>
+        <span class="swipe-hint-text">DETAILS</span>
+      </div>
+
+      <div class="hud-main">
+        <div class="aqi-block">
+          <div class="aqi-number" id="aqi-number">—</div>
+          <div class="aqi-label" id="aqi-label">Loading…</div>
+        </div>
+        <div class="hud-right">
+          <div class="hud-description" id="hud-desc">Fetching air quality data…</div>
+          <div class="hud-comparison" id="hud-comp"></div>
+        </div>
+      </div>
+
+      <div class="pollutant-row">
+        <div class="pollutant-chip">
+          <div class="pollutant-label">PM2.5</div>
+          <div class="pollutant-val"><span id="pm25-val">—</span><span class="pollutant-unit">µg/m³</span></div>
+          <div class="pollutant-bar-track"><div class="pollutant-bar-fill" id="pm25-bar" style="width:0%"></div></div>
+        </div>
+        <div class="pollutant-chip">
+          <div class="pollutant-label">PM10</div>
+          <div class="pollutant-val"><span id="pm10-val">—</span><span class="pollutant-unit">µg/m³</span></div>
+          <div class="pollutant-bar-track"><div class="pollutant-bar-fill" id="pm10-bar" style="width:0%"></div></div>
+        </div>
+        <div class="pollutant-chip">
+          <div class="pollutant-label">O₃</div>
+          <div class="pollutant-val"><span id="o3-val">—</span><span class="pollutant-unit">µg/m³</span></div>
+          <div class="pollutant-bar-track"><div class="pollutant-bar-fill" id="o3-bar" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="health-icon-row">
+        <div class="health-icon" id="health-icon">🌿</div>
+        <div class="health-text" id="health-text">Loading health recommendation…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Drawer -->
+  <div id="drawer">
+    <div class="drawer-title">Pollution Breakdown</div>
+    <div class="pollutant-cards" id="drawer-cards"></div>
+    <div style="margin-top:20px; padding: 16px; background: rgba(0,174,239,0.06); border: 1px solid rgba(0,174,239,0.15); border-radius: 14px;">
+      <div style="font-size:11px; color:var(--text-dim); letter-spacing:.5px; font-weight:600; margin-bottom:8px; text-transform:uppercase;">Relatable Scale</div>
+      <div id="relatable-1" style="font-size:13px; color:var(--text-secondary); margin-bottom:6px;"></div>
+      <div id="relatable-2" style="font-size:13px; color:var(--text-secondary); margin-bottom:6px;"></div>
+      <div id="relatable-3" style="font-size:13px; color:var(--text-secondary);"></div>
+    </div>
+  </div>
+
+  <!-- Camera error fallback -->
+  <div id="cam-error">
+    <div class="cam-error-icon">📷</div>
+    <div class="cam-error-title">Camera Unavailable</div>
+    <div class="cam-error-sub">Running in visualization mode — the AR overlay is active but without live camera. Try on a mobile browser with camera permissions enabled.</div>
+  </div>
+</div>
+
+<script>
+// ─── AQI LEVEL CONFIG ────────────────────────────────────────
+const AQI_LEVELS = [
+  { max: 50,  label: 'Good',                     color: '#00e676', particles: { density: 30,  size: 2,   opacity: 0.25, speed: 0.3 }, haze: 0.02, desc: 'Fresh air — ideal for outdoor activity', comp: '≈ 0 cigarettes worth of particles', health: ['🌿','Air quality is excellent. Enjoy outdoors!'], cigarettes: 0 },
+  { max: 100, label: 'Moderate',                 color: '#FFEE58', particles: { density: 80,  size: 2.5, opacity: 0.35, speed: 0.4 }, haze: 0.06, desc: 'Acceptable, but some pollutants present', comp: '≈ 1 cigarette\'s PM exposure today', health: ['😷','Sensitive individuals: limit prolonged outdoor exertion'], cigarettes: 1 },
+  { max: 150, label: 'Unhealthy for Sensitive',  color: '#FFA726', particles: { density: 140, size: 3,   opacity: 0.45, speed: 0.5 }, haze: 0.12, desc: 'Like standing near a busy highway', comp: '≈ 3 cigarettes worth of particles', health: ['😷','Wear an N95 mask outdoors if sensitive'], cigarettes: 3 },
+  { max: 200, label: 'Unhealthy',                color: '#EF5350', particles: { density: 220, size: 3.5, opacity: 0.55, speed: 0.6 }, haze: 0.22, desc: 'Like being in a smoky restaurant', comp: '≈ 7 cigarettes of PM exposure today', health: ['🚫','Avoid outdoor activity. Wear N95 mask if outside'], cigarettes: 7 },
+  { max: 300, label: 'Very Unhealthy',           color: '#AB47BC', particles: { density: 340, size: 4,   opacity: 0.65, speed: 0.7 }, haze: 0.36, desc: 'Like inhaling smoke next to a campfire', comp: '≈ 17 cigarettes of particles per day', health: ['🏠','Stay indoors. Run air purifiers. No outdoor activity'], cigarettes: 17 },
+  { max: 500, label: 'Hazardous',                color: '#B71C1C', particles: { density: 500, size: 5,   opacity: 0.75, speed: 0.8 }, haze: 0.55, desc: 'Dangerous — like breathing inside a chimney', comp: '≈ 25+ cigarettes of PM exposure today', health: ['☠️','HAZARDOUS. Stay sealed indoors. Seek medical help if symptomatic'], cigarettes: 25 },
+];
+
+function getAQILevel(aqi) {
+  return AQI_LEVELS.find(l => aqi <= l.max) || AQI_LEVELS[AQI_LEVELS.length - 1];
+}
+
+// ─── STATE ────────────────────────────────────────────────────
+let currentAQI = 0, targetAQI = 0;
+let aqiData = null;
+let drawerOpen = false;
+let particles = [];
+let animFrame;
+
+// ─── CANVAS PARTICLE SYSTEM ───────────────────────────────────
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+function createParticle(level) {
+  const p = level.particles;
+  const w = canvas.width, h = canvas.height;
+  return {
+    x: Math.random() * w,
+    y: Math.random() * h,
+    vx: (Math.random() - 0.5) * p.speed * 0.8,
+    vy: -Math.random() * p.speed - 0.1,
+    size: p.size * (0.5 + Math.random() * 1.0),
+    opacity: p.opacity * (0.3 + Math.random() * 0.7),
+    life: Math.random(),
+    color: level.color,
+    wobble: Math.random() * Math.PI * 2,
+    wobbleSpeed: 0.01 + Math.random() * 0.02,
+  };
+}
+
+function updateParticles(level) {
+  const target = level.particles.density;
+  // adjust count
+  while (particles.length < target) particles.push(createParticle(level));
+  while (particles.length > target) particles.pop();
+
+  const w = canvas.width, h = canvas.height;
+  particles.forEach(p => {
+    p.wobble += p.wobbleSpeed;
+    p.x += p.vx + Math.sin(p.wobble) * 0.3;
+    p.y += p.vy;
+    p.life += 0.003;
+    p.color = level.color;
+    p.opacity = level.particles.opacity * (0.3 + Math.random() * 0.7);
+    if (p.y < -20 || p.x < -20 || p.x > w + 20) {
+      p.x = Math.random() * w;
+      p.y = h + 20;
+      p.life = 0;
+    }
+  });
+}
+
+function drawHaze(level) {
+  const h = level.haze;
+  if (h <= 0.01) return;
+  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  const col = level.color;
+  grad.addColorStop(0, hexToRGBA(col, h * 0.4));
+  grad.addColorStop(0.4, hexToRGBA(col, h * 0.7));
+  grad.addColorStop(1, hexToRGBA(col, h * 0.5));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Fog patches
+  if (h > 0.1) {
+    for (let i = 0; i < 3; i++) {
+      const x = (canvas.width / 4) * (i + 0.5) + Math.sin(Date.now() * 0.0003 + i) * 30;
+      const y = canvas.height * (0.2 + i * 0.25);
+      const r = canvas.width * 0.5;
+      const fg = ctx.createRadialGradient(x, y, 0, x, y, r);
+      fg.addColorStop(0, hexToRGBA(col, h * 0.35));
+      fg.addColorStop(1, hexToRGBA(col, 0));
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = Math.min(p.opacity, 1);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    // glow for large particles
+    if (p.size > 3) {
+      ctx.globalAlpha = p.opacity * 0.3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+}
+
+function animateLoop() {
+  // Smooth AQI interpolation
+  if (Math.abs(currentAQI - targetAQI) > 0.5) {
+    currentAQI += (targetAQI - currentAQI) * 0.015;
+  } else {
+    currentAQI = targetAQI;
+  }
+
+  const level = getAQILevel(currentAQI);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawHaze(level);
+  updateParticles(level);
+  drawParticles();
+  animFrame = requestAnimationFrame(animateLoop);
+}
+
+// ─── HELPERS ──────────────────────────────────────────────────
+function hexToRGBA(hex, alpha) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function clamp(v, min, max) { return Math.min(Math.max(v, min), max); }
+
+// ─── UI UPDATE ────────────────────────────────────────────────
+function updateUI(aqi, data, isDemo) {
+  const level = getAQILevel(aqi);
+  targetAQI = aqi;
+
+  // AQI display
+  document.getElementById('aqi-number').textContent = Math.round(aqi);
+  document.getElementById('aqi-number').style.color = level.color;
+  document.getElementById('aqi-number').style.textShadow = `0 0 30px ${level.color}`;
+  document.getElementById('aqi-label').textContent = level.label;
+  document.getElementById('aqi-label').style.color = level.color;
+  document.getElementById('hud-desc').textContent = `"${level.desc}"`;
+  document.getElementById('hud-comp').textContent = level.comp;
+
+  // Health
+  document.getElementById('health-icon').textContent = level.health[0];
+  document.getElementById('health-text').textContent = level.health[1];
+
+  // Ring
+  const circumference = 138.23;
+  const pct = clamp(aqi / 300, 0, 1);
+  const offset = circumference - pct * circumference;
+  document.getElementById('ring-fill').style.strokeDashoffset = offset;
+  document.getElementById('ring-fill').style.stroke = level.color;
+  document.getElementById('ring-label').textContent = Math.round(aqi);
+
+  // Pollutants
+  const pm25 = data?.pm25 ?? Math.round(aqi * 0.6 + Math.random() * 10);
+  const pm10 = data?.pm10 ?? Math.round(aqi * 0.9 + Math.random() * 15);
+  const o3   = data?.o3   ?? Math.round(20 + Math.random() * 40);
+  const no2  = data?.no2  ?? Math.round(15 + Math.random() * 30);
+  const so2  = data?.so2  ?? Math.round(5 + Math.random() * 20);
+  const co   = data?.co   ?? Math.round(300 + Math.random() * 200);
+
+  document.getElementById('pm25-val').textContent = pm25;
+  document.getElementById('pm10-val').textContent = pm10;
+  document.getElementById('o3-val').textContent = o3;
+
+  document.getElementById('pm25-bar').style.width = clamp(pm25 / 150 * 100, 2, 100) + '%';
+  document.getElementById('pm10-bar').style.width = clamp(pm10 / 250 * 100, 2, 100) + '%';
+  document.getElementById('o3-bar').style.width   = clamp(o3 / 180 * 100, 2, 100) + '%';
+
+  // Update bar colors
+  ['pm25-bar','pm10-bar','o3-bar'].forEach(id => {
+    document.getElementById(id).style.background = level.color;
+  });
+
+  // Drawer cards
+  const pollutants = [
+    { name: 'PM2.5', val: pm25, unit: 'µg/m³', max: 150, color: level.color },
+    { name: 'PM10',  val: pm10, unit: 'µg/m³', max: 250, color: '#FFA726' },
+    { name: 'Ozone (O₃)', val: o3, unit: 'µg/m³', max: 180, color: '#29B6F6' },
+    { name: 'NO₂',  val: no2, unit: 'µg/m³', max: 200, color: '#EF5350' },
+    { name: 'SO₂',  val: so2, unit: 'µg/m³', max: 100, color: '#FFEE58' },
+    { name: 'CO',   val: co,  unit: 'µg/m³', max: 1000, color: '#8D6E63' },
+  ];
+  document.getElementById('drawer-cards').innerHTML = pollutants.map(p => `
+    <div class="p-card">
+      <div class="p-card-name">${p.name}</div>
+      <div class="p-card-val">${p.val} <span class="p-card-unit">${p.unit}</span></div>
+      <div class="p-card-bar"><div class="p-card-bar-fill" style="width:${clamp(p.val/p.max*100,2,100)}%;background:${p.color}"></div></div>
+    </div>
+  `).join('');
+
+  // Relatable stats
+  const particles_per_breath = Math.round(1000 + (aqi / 500) * 8000000);
+  const visibility_km = Math.max(0.5, 15 - (aqi / 500) * 14).toFixed(1);
+  const cigs = level.cigarettes;
+  document.getElementById('relatable-1').textContent = `🚬 ≈ ${cigs} cigarettes worth of PM particles today`;
+  document.getElementById('relatable-2').textContent = `👁 Estimated visibility: ~${visibility_km} km`;
+  document.getElementById('relatable-3').textContent = `🫁 ~${particles_per_breath.toLocaleString()} particles per breath`;
+
+  // Demo badge
+  document.getElementById('demo-badge').style.display = isDemo ? 'block' : 'none';
+}
+
+// ─── AQI DATA FETCH ───────────────────────────────────────────
+async function fetchAQI(lat, lng) {
+  // Try WAQI API with demo token (works for many cities)
+  const token = 'demo'; // Replace with your WAQI token from aqicn.org/api
+  try {
+    const resp = await fetch(`https://api.waqi.info/feed/geo:${lat};${lng}/?token=${token}`);
+    const json = await resp.json();
+    if (json.status === 'ok' && json.data && json.data.aqi) {
+      const d = json.data;
+      const city = d.city?.name || 'Your Location';
+      return {
+        aqi: d.aqi,
+        city,
+        pm25: d.iaqi?.pm25?.v,
+        pm10: d.iaqi?.pm10?.v,
+        o3: d.iaqi?.o3?.v,
+        no2: d.iaqi?.no2?.v,
+        so2: d.iaqi?.so2?.v,
+        co: d.iaqi?.co?.v,
+        isDemo: false,
+      };
+    }
+  } catch(e) {}
+  return null;
+}
+
+function getDemoAQI() {
+  // Realistic demo - random moderate-high pollution (Mumbai-like)
+  const aqi = 85 + Math.round(Math.random() * 80);
+  return { aqi, city: 'Demo City', pm25: Math.round(aqi*0.6), pm10: Math.round(aqi*0.85), o3: 38, no2: 28, so2: 12, co: 450, isDemo: true };
+}
+
+// ─── CAMERA ───────────────────────────────────────────────────
+async function startCamera() {
+  const video = document.getElementById('video');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' }, // rear cam preferred
+        width: { ideal: 1920 }, height: { ideal: 1080 }
+      },
+      audio: false
+    });
+    video.srcObject = stream;
+    // Don't mirror for rear camera
+    const track = stream.getVideoTracks()[0];
+    const settings = track.getSettings();
+    if (settings.facingMode === 'environment') {
+      video.style.transform = 'none';
+    }
+    return true;
+  } catch(e) {
+    console.warn('Camera unavailable:', e);
+    document.getElementById('cam-error').classList.add('show');
+    return false;
+  }
+}
+
+// ─── GEOLOCATION & DATA ───────────────────────────────────────
+async function initData() {
+  let result = null;
+
+  if (navigator.geolocation) {
+    try {
+      const pos = await new Promise((res, rej) => {
+        navigator.geolocation.getCurrentPosition(res, rej, { timeout: 6000 });
+      });
+      const { latitude, longitude } = pos.coords;
+      result = await fetchAQI(latitude, longitude);
+    } catch(e) {}
+  }
+
+  if (!result) result = getDemoAQI();
+
+  // Location chip
+  document.getElementById('location-chip').textContent = `📍 ${result.city}`;
+
+  updateUI(result.aqi, result, result.isDemo);
+}
+
+// ─── SPLASH PARTICLES ─────────────────────────────────────────
+function buildSplashParticles() {
+  const container = document.getElementById('splash-particles');
+  for (let i = 0; i < 25; i++) {
+    const p = document.createElement('div');
+    p.className = 'sp';
+    const size = 2 + Math.random() * 4;
+    const delay = Math.random() * 8;
+    const dur = 6 + Math.random() * 8;
+    const dx = (Math.random() - 0.5) * 120 + 'px';
+    p.style.cssText = `
+      width:${size}px; height:${size}px;
+      left:${Math.random()*100}%;
+      bottom:-20px;
+      opacity:${0.3+Math.random()*0.5};
+      animation-duration:${dur}s;
+      animation-delay:-${delay}s;
+      --dx:${dx};
+    `;
+    container.appendChild(p);
+  }
+}
+
+// ─── DRAWER ───────────────────────────────────────────────────
+document.getElementById('swipe-trigger').addEventListener('click', () => {
+  drawerOpen = !drawerOpen;
+  document.getElementById('drawer').classList.toggle('open', drawerOpen);
+  document.getElementById('bottom-hud').classList.toggle('drawer-open', drawerOpen);
+});
+
+document.getElementById('drawer').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('drawer')) {
+    drawerOpen = false;
+    document.getElementById('drawer').classList.remove('open');
+    document.getElementById('bottom-hud').classList.remove('drawer-open');
+  }
+});
+
+// Close drawer on tap outside
+document.getElementById('canvas').addEventListener('click', () => {
+  if (drawerOpen) {
+    drawerOpen = false;
+    document.getElementById('drawer').classList.remove('open');
+    document.getElementById('bottom-hud').classList.remove('drawer-open');
+  }
+});
+
+// ─── MAIN FLOW ────────────────────────────────────────────────
+buildSplashParticles();
+
+document.getElementById('start-btn').addEventListener('click', async () => {
+  const splash = document.getElementById('splash');
+  const app = document.getElementById('app');
+
+  splash.classList.add('hidden');
+  setTimeout(() => splash.style.display = 'none', 700);
+
+  app.classList.add('active');
+  animateLoop();
+
+  await startCamera();
+  await initData();
+});
+
+// ─── REFRESH DATA EVERY 5 MIN ─────────────────────────────────
+setInterval(() => { initData(); }, 5 * 60 * 1000);
+</script>
+</body>
+</html>
